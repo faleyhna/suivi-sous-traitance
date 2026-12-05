@@ -1,0 +1,5 @@
+﻿streamlit
+supabase
+rapidocr-onnxruntime
+pypdfium2
+pillow

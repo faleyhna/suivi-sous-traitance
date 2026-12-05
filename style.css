@@ -1,0 +1,134 @@
+:root {
+  --font-main: "Andale Mono", Consolas, "Courier New", monospace;
+}
+
+html, body, [data-testid="stAppViewContainer"], button, input, textarea, select {
+  font-family: var(--font-main);
+}
+
+.app-title, .sub-title {
+  font-family: var(--font-main);
+  letter-spacing: -0.02em;
+}
+
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 2.5rem;
+    max-width: 1150px;
+}
+
+.sub-card {
+  background: #ffffff;
+  border: 1px solid #d4d6dc;
+  border-radius: 4px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.sub-card:hover {
+  border-color: #24579b;
+  transform: translateY(-1px);
+}
+
+.sub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #e6e8ec;
+}
+
+.sub-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin-bottom: 0.25rem;
+}
+
+.sub-trade {
+    font-size: 0.88rem;
+    opacity: 0.75;
+    margin-bottom: 0.75rem;
+}
+
+div[data-testid="stForm"] {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 1rem 1.2rem;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.stButton > button,
+.stLinkButton > a {
+    border-radius: 10px;
+    font-weight: 600;
+}
+
+.app-title {
+    font-size: 1.8rem;
+    font-weight: 800;
+    line-height: 1.15;
+}
+
+.app-subtitle {
+    font-size: 0.92rem;
+    opacity: 0.7;
+    margin-bottom: 0.6rem;
+}
+.sub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sub-total {
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.sub-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 18px;
+}
+
+.sub-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.6;
+  margin-bottom: 6px;
+}
+
+.sub-row {
+  padding: 4px 0;
+}
+
+.sub-meta {
+  margin-left: 8px;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.sub-muted {
+  opacity: 0.65;
+}
+
+@media (max-width: 768px) {
+  .sub-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  max-width: 100%;
+  padding-left: 2rem;
+  padding-right: 2rem;
+  padding-top: 2.5rem;
+}

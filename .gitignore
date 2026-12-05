@@ -1,0 +1,6 @@
+﻿.streamlit/secrets.toml
+.env
+.supabase_session
+__pycache__/
+*.pyc
+.supabase_session.json
