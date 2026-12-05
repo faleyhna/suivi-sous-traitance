@@ -5,7 +5,7 @@ from html import escape
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
-
+import math
 import numpy as np
 import pypdfium2 as pdfium
 import streamlit as st
@@ -206,76 +206,214 @@ docs = supabase.table("compliance_docs").select("*").execute().data
 contracts = supabase.table("contracts").select("*").execute().data
 today = date.today()
 
-tab_suivi, tab_ajout, tab_relances = st.tabs(["Suivi", "Scanner / Ajouter", "Relances"])
 
-with tab_suivi:
+
+#création d'une fonction pour filtrer les sous-traitants et leurs contrats en fonction de l'année et d'une requête de recherche
+def filter_subs_and_contracts(subs, contracts, year_choice="Toutes", query=""):
+    q = query.strip().lower()
+    contracts_by_sub = {}
+    for c in contracts:
+        contracts_by_sub.setdefault(c["subcontractor_id"], []).append(c)
+
+    filtered_subs = []
+    filtered_contracts = {}
+
     for s in subs:
-        s_contracts = [c for c in contracts if c["subcontractor_id"] == s["id"]]
-        s_docs = [d for d in docs if d["subcontractor_id"] == s["id"]]
+        s_contracts = contracts_by_sub.get(s["id"], [])
 
-        trade_txt = (s.get("trade") or "").strip()
-        company_safe = escape(s["company_name"])
-        header_txt = f"{company_safe} — {escape(trade_txt)}" if trade_txt else company_safe
-
-        total_ht = sum(float(c.get("amount_ht") or 0) for c in s_contracts)
-        total_fmt = f"{total_ht:,.2f}".replace(",", " ").replace(".", ",")
-
-        if not s_contracts:
-            contracts_html = '<div class="sub-muted">Aucun chantier</div>'
+        if year_choice == "Sans date":
+            year_contracts = [c for c in s_contracts if not c.get("start_date")]
+            if not year_contracts:
+                continue
+        elif year_choice != "Toutes":
+            year_contracts = [
+                c for c in s_contracts
+                if (c.get("start_date") or "").startswith(str(year_choice))
+            ]
+            if not year_contracts:
+                continue
         else:
-            rows = []
-            for c in s_contracts:
-                site = escape(c["site_name"])
-                reason = (c.get("reason") or "").strip()
-                meta = []
-                if c.get("start_date"):
-                    meta.append(fr_date(c["start_date"]))
-                if c.get("amount_ht"):
-                    amt = f"{float(c['amount_ht']):,.2f}".replace(",", " ").replace(".", ",")
-                    meta.append(f"{amt} € HT")
+            year_contracts = s_contracts
 
-                title_part = f"<b>{site}</b> — {escape(reason)}" if reason else f"<b>{site}</b>"
-                meta_part = f'<span class="sub-meta">{" · ".join(meta)}</span>' if meta else ""
-                rows.append(f'<div class="sub-row">{title_part}{meta_part}</div>')
-            contracts_html = "".join(rows)
+        if q:
+            haystack = " ".join([
+                s.get("company_name") or "",
+                s.get("trade") or "",
+                *(c.get("site_name") or "" for c in year_contracts),
+                *(c.get("reason") or "" for c in year_contracts),
+            ]).lower()
+            if q not in haystack:
+                continue
 
-        if not s_docs:
-            docs_html = '<div class="sub-muted">🔴 Aucune pièce enregistrée</div>'
-        else:
-            doc_rows = []
-            for d in s_docs:
-                doc_upper = DOC_LABELS.get(d["doc_type"], d["doc_type"].upper())
-                eff_txt = (
-                    f' <span class="sub-meta">Effet {fr_date(d["effective_at"])}</span>'
-                    if d.get("effective_at")
-                    else ""
-                )
-                doc_rows.append(
-                    f'<div class="sub-row"><b>{doc_upper}</b> : {badge(d["expires_at"])}{eff_txt}</div>'
-                )
-            docs_html = "".join(doc_rows)
+        filtered_subs.append(s)
+        filtered_contracts[s["id"]] = year_contracts
 
-        st.markdown(
-            f"""
-            <div class="sub-card">
-                <div class="sub-head">
-                    <div class="sub-title">{header_txt}</div>
-                    <div class="sub-total">Total contrats : <b>{total_fmt} € HT</b></div>
+    filtered_subs.sort(key=lambda s: (s.get("company_name") or "").lower())
+    return filtered_subs, filtered_contracts
+
+#création d'une fonction pour afficher les informations d'un sous-traitant et ses contrats dans un format HTML
+def render_sub_card(s, s_contracts, s_docs):
+    trade_txt = (s.get("trade") or "").strip()
+    company_safe = escape(s["company_name"])
+    header_txt = f"{company_safe} — {escape(trade_txt)}" if trade_txt else company_safe
+
+    total_ht = sum(float(c.get("amount_ht") or 0) for c in s_contracts)
+    total_fmt = f"{total_ht:,.2f}".replace(",", " ").replace(".", ",")
+
+    if not s_contracts:
+        contracts_html = '<div class="sub-muted">Aucun chantier</div>'
+    else:
+        rows = []
+        for c in s_contracts:
+            site = escape(c["site_name"])
+            reason = (c.get("reason") or "").strip()
+            meta = []
+            if c.get("start_date"):
+                meta.append(fr_date(c["start_date"]))
+            if c.get("amount_ht"):
+                amt = f"{float(c['amount_ht']):,.2f}".replace(",", " ").replace(".", ",")
+                meta.append(f"{amt} € HT")
+
+            title_part = f"<b>{site}</b> — {escape(reason)}" if reason else f"<b>{site}</b>"
+            meta_part = f'<span class="sub-meta">{" · ".join(meta)}</span>' if meta else ""
+            rows.append(f'<div class="sub-row">{title_part}{meta_part}</div>')
+        contracts_html = "".join(rows)
+
+    if not s_docs:
+        docs_html = '<div class="sub-muted">🔴 Aucune pièce enregistrée</div>'
+    else:
+        doc_rows = []
+        for d in s_docs:
+            doc_upper = DOC_LABELS.get(d["doc_type"], d["doc_type"].upper())
+            eff_txt = (
+                f' <span class="sub-meta">Effet {fr_date(d["effective_at"])}</span>'
+                if d.get("effective_at")
+                else ""
+            )
+            doc_rows.append(
+                f'<div class="sub-row"><b>{doc_upper}</b> : {badge(d["expires_at"])}{eff_txt}</div>'
+            )
+        docs_html = "".join(doc_rows)
+
+    st.markdown(
+        f"""
+        <div class="sub-card">
+            <div class="sub-head">
+                <div class="sub-title">{header_txt}</div>
+                <div class="sub-total">Total contrats : <b>{total_fmt} € HT</b></div>
+            </div>
+            <div class="sub-grid">
+                <div class="sub-block">
+                    <div class="sub-label">Chantiers ({len(s_contracts)})</div>
+                    {contracts_html}
                 </div>
-                <div class="sub-grid">
-                    <div class="sub-block">
-                        <div class="sub-label">Chantiers ({len(s_contracts)})</div>
-                        {contracts_html}
-                    </div>
-                    <div class="sub-block">
-                        <div class="sub-label">Pièces entreprise</div>
-                        {docs_html}
-                    </div>
+                <div class="sub-block">
+                    <div class="sub-label">Pièces entreprise</div>
+                    {docs_html}
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+
+tab_suivi, tab_recherche, tab_ajout, tab_relances = st.tabs(
+    ["Suivi", "Recherche", "Scanner / Ajouter", "Relances"]
+)
+
+years = sorted(
+    {c["start_date"][:4] for c in contracts if c.get("start_date")},
+    reverse=True,
+)
+year_options = ["Toutes", *years, "Sans date"]
+docs_by_sub = {}
+for d in docs:
+    docs_by_sub.setdefault(d["subcontractor_id"], []).append(d)
+
+with tab_suivi:
+    PER_PAGE = 10
+    c_yr, c_info = st.columns([2, 4], vertical_alignment="bottom")
+    with c_yr:
+        year_choice = st.selectbox("Année des contrats", year_options, key="suivi_year")
+
+    filtered_subs, filtered_contracts = filter_subs_and_contracts(subs, contracts, year_choice)
+    total_pages = max(1, math.ceil(len(filtered_subs) / PER_PAGE))
+
+    if st.session_state.get("suivi_last_year") != year_choice:
+        st.session_state["suivi_page"] = 1
+        st.session_state["suivi_last_year"] = year_choice
+
+    page = min(st.session_state.get("suivi_page", 1), total_pages)
+    st.session_state["suivi_page"] = page
+
+    with c_info:
+        st.caption(f"{len(filtered_subs)} sous-traitant(s) · Page {page} / {total_pages}")
+
+    start = (page - 1) * PER_PAGE
+    page_subs = filtered_subs[start : start + PER_PAGE]
+
+    if not page_subs:
+        st.info("Aucun sous-traitant pour cette année.")
+    else:
+        for s in page_subs:
+            render_sub_card(s, filtered_contracts[s["id"]], docs_by_sub.get(s["id"], []))
+
+    if total_pages > 1:
+        p1, p2, p3 = st.columns([1, 2, 1])
+        with p1:
+            if st.button("← Précédent", disabled=page <= 1, key="prev_page"):
+                st.session_state["suivi_page"] = page - 1
+                st.rerun()
+        with p2:
+            picked = st.number_input(
+                "Aller à la page",
+                min_value=1,
+                max_value=total_pages,
+                value=page,
+                step=1,
+                key="pick_page",
+            )
+            if picked != page:
+                st.session_state["suivi_page"] = int(picked)
+                st.rerun()
+        with p3:
+            if st.button("Suivant →", disabled=page >= total_pages, key="next_page"):
+                st.session_state["suivi_page"] = page + 1
+                st.rerun()
+
+with tab_recherche:
+    r1, r2 = st.columns([4, 2])
+    with r1:
+        query = st.text_input(
+            "Entreprise, métier, chantier ou objet",
+            placeholder="Ex : électricité, Lyon, Dupont...",
+            key="search_query",
         )
+    with r2:
+        search_year = st.selectbox("Année", year_options, key="search_year")
+
+    only_alerts = st.checkbox("Seulement pièces manquantes, expirées ou ≤ 30 j", key="search_alerts")
+
+    found_subs, found_contracts = filter_subs_and_contracts(subs, contracts, search_year, query)
+    if only_alerts:
+        kept = []
+        for s in found_subs:
+            s_docs = docs_by_sub.get(s["id"], [])
+            has_alert = (not s_docs) or any(
+                (not d.get("expires_at")) or ((date.fromisoformat(d["expires_at"]) - today).days <= 30)
+                for d in s_docs
+            )
+            if has_alert:
+                kept.append(s)
+        found_subs = kept
+
+    st.caption(f"{len(found_subs)} résultat(s)")
+    for s in found_subs[:25]:
+        render_sub_card(s, found_contracts[s["id"]], docs_by_sub.get(s["id"], []))
+    if len(found_subs) > 25:
+        st.info("Affichage limité aux 25 premiers : précise un mot-clé ou une année.")
 
 with tab_ajout:
     st.subheader("Lire un PDF ou un scan")
