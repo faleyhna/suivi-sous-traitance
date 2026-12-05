@@ -4,3 +4,4 @@ rapidocr-onnxruntime
 pypdfium2
 pillow
 python-dotenv
+pypdf
