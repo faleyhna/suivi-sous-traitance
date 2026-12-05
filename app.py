@@ -1,4 +1,3 @@
-import json
 import os
 import re
 from datetime import date
@@ -13,9 +12,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from PIL import Image
 from pypdf import PdfReader
-from rapidocr_onnxruntime import RapidOCR
 from supabase import create_client
-from dotenv import load_dotenv
 
 st.set_page_config(page_title="Conformité Sous-traitants", layout="wide")
 
@@ -23,14 +20,21 @@ css = (Path(__file__).parent / "style.css").read_text(encoding="utf-8")
 st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 load_dotenv()
-supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
+
+
 def get_secret(name: str) -> str:
-    return os.getenv(name) or str(st.secrets.get(name, ""))
+    val = os.getenv(name)
+    if val:
+        return val
+    try:
+        return str(st.secrets.get(name, ""))
+    except Exception:
+        return ""
+
 
 SUPABASE_URL = get_secret("SUPABASE_URL")
 SUPABASE_KEY = get_secret("SUPABASE_KEY")
-
-SESSION_FILE = Path(".supabase_session.json")
+supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 DOC_TYPE_CHOICES = {
     "KBIS": "kbis",
@@ -58,35 +62,10 @@ FR_MONTHS = {
 }
 
 
-def save_session(session):
-    SESSION_FILE.write_text(
-        json.dumps({
-            "access_token": session.access_token,
-            "refresh_token": session.refresh_token,
-        }),
-        encoding="utf-8",
-    )
-
-
-def restore_session():
-    if not SESSION_FILE.exists():
-        return None
-    try:
-        tokens = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
-        res = supabase.auth.set_session(
-            tokens["access_token"],
-            tokens["refresh_token"],
-        )
-        if res.session:
-            save_session(res.session)
-        return res.session
-    except Exception:
-        SESSION_FILE.unlink(missing_ok=True)
-        return None
-
-
 @st.cache_resource
 def get_ocr():
+    from rapidocr_onnxruntime import RapidOCR
+
     return RapidOCR()
 
 
@@ -174,7 +153,7 @@ def badge(expires_at):
 
 logo_path = Path(__file__).parent / "assets" / "logo.png"
 
-col_logo, col_title = st.columns([1, 7], vertical_alignment="center")
+col_logo, col_title, col_logout = st.columns([1, 6, 1.5], vertical_alignment="center")
 with col_logo:
     if logo_path.exists():
         st.image(str(logo_path), width=76)
@@ -188,7 +167,7 @@ with col_title:
     )
 
 if "session" not in st.session_state:
-    st.session_state.session = restore_session()
+    st.session_state.session = None
 
 if st.session_state.session is None:
     st.subheader("Connexion")
@@ -201,16 +180,26 @@ if st.session_state.session is None:
         try:
             res = supabase.auth.sign_in_with_password({"email": email, "password": password})
             st.session_state.session = res.session
-            save_session(res.session)
             st.rerun()
         except Exception:
             st.error("Identifiants incorrects.")
 
     st.stop()
 
-if st.session_state.session:
-    supabase.postgrest.auth(st.session_state.session.access_token)
+with col_logout:
+    if st.button("Se déconnecter"):
+        try:
+            supabase.auth.sign_out()
+        except Exception:
+            pass
+        st.session_state["session"] = None
+        st.rerun()
 
+session = st.session_state.get("session")
+if session is None:
+    st.stop()
+
+supabase.postgrest.auth(session.access_token)
 
 subs = supabase.table("subcontractors").select("*").execute().data
 docs = supabase.table("compliance_docs").select("*").execute().data
@@ -220,7 +209,7 @@ today = date.today()
 tab_suivi, tab_ajout, tab_relances = st.tabs(["Suivi", "Scanner / Ajouter", "Relances"])
 
 with tab_suivi:
-   for s in subs:
+    for s in subs:
         s_contracts = [c for c in contracts if c["subcontractor_id"] == s["id"]]
         s_docs = [d for d in docs if d["subcontractor_id"] == s["id"]]
 
@@ -514,8 +503,8 @@ with tab_relances:
         st.success("Aucune pièce expirée ou à échéance dans les 30 prochains jours.")
     else:
         recipients = {
-            "Patron": os.getenv("BOSS_EMAIL", ""),
-            "Secrétaire": os.getenv("SECRETARY_EMAIL", ""),
+            "Patron": get_secret("BOSS_EMAIL"),
+            "Secrétaire": get_secret("SECRETARY_EMAIL"),
         }
         target_role = st.radio("Envoyer à", list(recipients.keys()), horizontal=True)
         to_email = st.text_input("Adresse mail", value=recipients[target_role])
