@@ -15,6 +15,7 @@ from PIL import Image
 from pypdf import PdfReader
 from rapidocr_onnxruntime import RapidOCR
 from supabase import create_client
+from dotenv import load_dotenv
 
 st.set_page_config(page_title="Conformité Sous-traitants", layout="wide")
 
@@ -23,6 +24,11 @@ st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 load_dotenv()
 supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
+def get_secret(name: str) -> str:
+    return os.getenv(name) or str(st.secrets.get(name, ""))
+
+SUPABASE_URL = get_secret("SUPABASE_URL")
+SUPABASE_KEY = get_secret("SUPABASE_KEY")
 
 SESSION_FILE = Path(".supabase_session.json")
 
